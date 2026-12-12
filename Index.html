@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Maternity Ward IoMT — Multi-Stakeholder Portal</title>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --safe: #16a34a;
+      --safe-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --info: #2563eb;
+      --info-bg: #dbeafe;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding-bottom: 48px;
+    }
+
+    /* Header */
+    header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 16px 24px;
+      border-bottom: 3px solid var(--primary);
+    }
+    .header-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+    .brand p { font-size: 0.82rem; color: #94a3b8; }
+
+    .status-cluster {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+    .dot.online { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .dot.offline { background: #ef4444; }
+
+    /* Config Bar */
+    .config-bar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+    }
+    .config-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.85rem;
+    }
+    .config-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .config-group label {
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .config-group input {
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+      background: #f8fafc;
+    }
+    #topicPrefixInput { width: 220px; }
+    #tsChannelInput { width: 135px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:hover { opacity: 0.92; }
+    .btn-sm { padding: 6px 11px; font-size: 0.8rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-safe { background: var(--safe); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-dark { background: #1e293b; color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid #cbd5e1; }
+
+    .container {
+      max-width: 1240px;
+      margin: 20px auto 0;
+      padding: 0 20px;
+    }
+
+    /* Global Alert Banner */
+    .alert-banner {
+      display: none;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      margin-bottom: 18px;
+      border: 1px solid #fca5a5;
+      background: var(--danger-bg);
+      color: #991b1b;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      animation: pulseBorder 1.4s infinite;
+    }
+    .alert-banner.visible { display: flex; }
+    .alert-banner.fire {
+      background: #fff7ed;
+      border-color: #fb923c;
+      color: #9a3412;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.25); }
+      50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.05); }
+    }
+
+    /* Stakeholder Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+      background: var(--surface);
+      padding: 8px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .tab-btn {
+      flex: 1 1 130px;
+      padding: 10px 14px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { background: #f8fafc; color: var(--text); }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.28);
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards & Grids */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .metric {
+      font-size: 1.9rem;
+      font-weight: 800;
+      margin: 6px 0 4px;
+      letter-spacing: -0.02em;
+    }
+    .subtext { font-size: 0.84rem; color: var(--muted); }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .badge-safe { background: var(--safe-bg); color: #166534; }
+    .badge-warn { background: var(--warn-bg); color: #92400e; }
+    .badge-danger { background: var(--danger-bg); color: #991b1b; }
+    .badge-info { background: var(--info-bg); color: #1e40af; }
+    .badge-neutral { background: #e2e8f0; color: #334155; }
+
+    /* Progress Bars */
+    .meter-track {
+      width: 100%;
+      height: 10px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 40%;
+      background: var(--safe);
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+
+    /* Action Row */
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Tables & Logs */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    /* ThingSpeak Embeds */
+    .ts-placeholder {
+      padding: 26px 16px;
+      text-align: center;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .ts-frame {
+      width: 100%;
+      height: 260px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .event-list {
+      list-style: none;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .event-list li {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.84rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .event-list li:last-child { border-bottom: none; }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f172a;
+      color: #fff;
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      z-index: 999;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+    .kv-row:last-child { border-bottom: none; }
+    .kv-row span:first-child { color: var(--muted); }
+    .kv-row span:last-child { font-weight: 700; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <h1>Smart Maternity Ward IoMT — Multi-Stakeholder Command Portal</h1>
+        <p>Real-Time Edge Telemetry (HiveMQ WSS) + Cloud Cold-Chain Analytics (ThingSpeak)</p>
+      </div>
+      <div class="status-cluster">
+        <span class="pill">
+          <span id="mqttDot" class="dot"></span>
+          <span id="mqttStatusText">Connecting HiveMQ...</span>
+        </span>
+        <span id="globalStateBadge" class="badge badge-neutral">WAITING FOR ESP32</span>
+        <span id="lastSeenText" class="pill mono">RTC: --:--:--</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="config-bar">
+    <div class="config-inner">
+      <div class="config-group">
+        <label for="topicPrefixInput">MQTT Topic Prefix:</label>
+        <input id="topicPrefixInput" type="text" value="smartmaternity/ward01_iomt" />
+        <button id="btnApplyTopic" class="btn btn-sm btn-outline">Reconnect</button>
+      </div>
+      <div class="config-group">
+        <label for="tsChannelInput">ThingSpeak Channel ID:</label>
+        <input id="tsChannelInput" type="text" placeholder="e.g. 2918402" />
+        <button id="btnApplyTs" class="btn btn-sm btn-primary">Load Charts</button>
+      </div>
+      <span id="tsStatusNote" class="subtext"></span>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Global Active Emergency Banner -->
+    <div id="globalBanner" class="alert-banner">
+      <div>
+        <strong id="globalBannerTitle">ACTIVE WARD ALERT</strong>
+        <div id="globalBannerDetail" style="font-size:0.86rem; margin-top:2px;">Check sensor status immediately.</div>
+      </div>
+      <button class="btn btn-sm btn-dark" onclick="sendCommand('RESET')">Remote Staff Reset</button>
+    </div>
+
+    <!-- 6 Stakeholder Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="mother">1. Mother</button>
+      <button class="tab-btn" data-tab="nurse">2. Ward Nurse</button>
+      <button class="tab-btn" data-tab="doctor">3. Doctor</button>
+      <button class="tab-btn" data-tab="pharmacist">4. Pharmacist</button>
+      <button class="tab-btn" data-tab="security">5. Security &amp; Fire</button>
+      <button class="tab-btn" data-tab="admin">6. Hospital Admin</button>
+    </nav>
+
+    <!-- ================= TAB 1: MOTHER ================= -->
+    <section id="tab-mother" class="tab-panel active">
+      <div class="grid">
+        <div class="card">
+          <div class="card-label">Mother–Newborn Bond Status</div>
+          <div id="mom-pair-status" class="metric">Waiting...</div>
+          <div id="mom-pair-sub" class="subtext">Listening for ward gateway telemetry</div>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Infant Token</span><span id="mom-infant-id" class="mono">INF_8834</span></div>
+            <div class="kv-row"><span>Mother RFID Token</span><span id="mom-uid" class="mono">11:22:33:44</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Postpartum Health &amp; Fall Guard (MPU6050)</div>
+          <div id="mom-temp" class="metric">--.- °C</div>
+          <span id="mom-temp-status" class="badge badge-neutral">Checking vitals</span>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Motion / Fall G-Force</span><span id="mom-g" class="mono">-- g</span></div>
+            <div class="kv-row"><span>Fever Auto-Alert Limit</span><span>≥ 38.0 °C</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Post-C-Section Mobility &amp; Bathroom Safety</div>
+          <div id="mom-bed" class="metric">-- kg</div>
+          <div class="subtext">Auto floor lighting activates on unassisted bed exit</div>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Bathroom Fail-Safe Lock</span><span id="mom-bath">--</span></div>
+            <div class="kv-row"><span>Expressed Breastmilk Cubby</span><span id="mom-milk-status">--</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Bedside Reassurance &amp; Active Protection</h2>
+        <p class="subtext">
+          Your wristband and room sensors continuously verify every infant handover, automatically unlock the bathroom door and switch on room lights if you experience fever, dizziness, or a fall, and verify that stored breastmilk stays inside the 2°C–8°C safe cold chain.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: WARD NURSE ================= -->
+    <section id="tab-nurse" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <div class="card-label">Live Ward Triage State</div>
+          <div id="nurse-state" class="metric" style="font-size:1.4rem;">--</div>
+          <span id="nurse-triage" class="badge badge-neutral">Standby</span>
+          <div class="actions">
+            <button class="btn btn-safe" onclick="sendCommand('RESET')">Clear Standard Alert (RESET)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Milk / Med Locker &amp; Dose Interlock</div>
+          <div id="nurse-locker" class="metric">--</div>
+          <div class="subtext">RFID Blue Badge opens cubby for 6s and enforces postpartum safe-dose gap.</div>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Fridge Cold-Chain</span><span id="nurse-fridge">-- °C</span></div>
+            <div class="kv-row"><span>Exit Perimeter</span><span id="nurse-exit">--</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Maternal Bedside Vitals</div>
+          <div class="kv-row"><span>Maternal Temp (MPU6050)</span><span id="nurse-mom-temp">-- °C</span></div>
+          <div class="kv-row"><span>Bed Load (HX711 50kg)</span><span id="nurse-bed">-- kg</span></div>
+          <div class="kv-row"><span>Nurse RFID Badge</span><span class="mono">01:02:03:04</span></div>
+          <div class="kv-row"><span>Bound Mother RFID</span><span id="nurse-mom-uid" class="mono">11:22:33:44</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recent Clinical &amp; Alert Triage Feed</h2>
+        <ul id="nurse-log-list" class="event-list">
+          <li class="subtext">No events received yet. Start your Wokwi simulation to stream live updates.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: DOCTOR ================= -->
+    <section id="tab-doctor" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>
+            Maternal Postpartum Clinical Monitor
+            <span id="doc-state" class="badge badge-neutral">--</span>
+          </h2>
+          <div class="card-label">Skin / Body Temperature (Sepsis Limit: 38.0°C)</div>
+          <div id="doc-mom-temp" class="metric">--.- °C</div>
+          <div class="meter-track"><div id="doc-temp-bar" class="meter-fill"></div></div>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Fall / Collapse Acceleration</span><span id="doc-mom-g">-- g</span></div>
+            <div class="kv-row"><span>Post-C-Section Bed Load</span><span id="doc-bed">-- kg</span></div>
+            <div class="kv-row"><span>Anonymized Infant Token</span><span id="doc-infant" class="mono">INF_8834</span></div>
+            <div class="kv-row"><span>Bound Mother Token</span><span id="doc-mom-uid" class="mono">11:22:33:44</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Digital Discharge &amp; Clinical Sign-Off</h2>
+          <p class="subtext">
+            Digitally approving discharge disarms the ward exit geofence and bed-exit alerts so the mother and newborn leave cleanly without triggering false abduction lockdowns.
+          </p>
+          <div id="doc-discharge-note" class="subtext" style="margin-top:12px; font-weight:600;">
+            Doctor RFID Badge: <span class="mono">55:66:77:88</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="sendCommand('DISCHARGE')">Approve Digital Discharge</button>
+            <button class="btn btn-outline" onclick="sendCommand('RESET')">Return to Active Monitoring</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Cloud Maternal Temperature Trend (ThingSpeak Field 2)</h2>
+        <div id="doc-ts-container" class="ts-placeholder">
+          Enter your ThingSpeak Channel ID in the top bar and click <strong>Load Charts</strong> to view live maternal temperature history.
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: PHARMACIST ================= -->
+    <section id="tab-pharmacist" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>
+            Ward Fridge Cold-Chain Monitor (DHT22)
+            <span id="pharm-quarantine-badge" class="badge badge-safe">COLD-CHAIN SAFE</span>
+          </h2>
+          <div id="pharm-temp" class="metric">--.- °C</div>
+          <div class="subtext">WHO / CDC Safe Window: <strong>2.0 °C – 8.0 °C</strong></div>
+          <div class="meter-track"><div id="pharm-bar" class="meter-fill"></div></div>
+          <div style="margin-top:12px;">
+            <div class="kv-row"><span>Physical Locker Interlock</span><span id="pharm-locker-state">--</span></div>
+            <div class="kv-row"><span>Pharmacist RFID Fob</span><span class="mono">C0:FF:EE:99</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Cold-Chain Quarantine Override</h2>
+          <p class="subtext">
+            When temperature exceeds <strong>8.0 °C</strong>, the edge controller latches a hard quarantine lockout—blocking nurse access even if the fridge cools back down—until a Pharmacist inspects/replaces stock and clears quarantine.
+          </p>
+          <p id="pharm-hint" class="subtext" style="margin-top:10px; font-weight:600;"></p>
+          <div class="actions">
+            <button class="btn btn-safe" onclick="clearPharmacistQuarantine()">Verify Stock &amp; Clear Quarantine</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>24-Hour Cold-Chain Compliance Graph (ThingSpeak Field 1)</h2>
+        <div id="pharm-ts-container" class="ts-placeholder">
+          Enter your ThingSpeak Channel ID in the top bar and click <strong>Load Charts</strong> to embed the live fridge temperature compliance graph.
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SECURITY & FIRE ================= -->
+    <section id="tab-security" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <div class="card-label">Ward Exit Lock (Fail-Secure)</div>
+          <div id="sec-exit-door" class="metric">--</div>
+          <div class="subtext">Auto-locks on cut ankle band or unauthorized exit (&lt; 50 cm).</div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Bathroom Door (Fail-Safe)</div>
+          <div id="sec-bath-door" class="metric">--</div>
+          <div class="subtext">Auto-unlocks on maternal fall, fever, panic, or fire override.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Smoke / Gas Detector (MQ2)</div>
+          <div id="sec-smoke" class="metric">-- ADC</div>
+          <div class="subtext">High smoke overrides all security locks and opens every door.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          Building Containment &amp; Life-Safety Controls
+          <span id="sec-state" class="badge badge-neutral">--</span>
+        </h2>
+        <div class="kv-row"><span>Milk / Med Locker Servo</span><span id="sec-locker-door">--</span></div>
+        <div class="kv-row"><span>Security RFID Tag</span><span class="mono">04:11:22:33:44:55:66</span></div>
+        <div class="kv-row"><span>Active Perimeter Status</span><span id="sec-band-note">Monitoring</span></div>
+        <div class="actions">
+          <button class="btn btn-dark" onclick="sendCommand('LOCK')">Engage Manual Lockdown (LOCK)</button>
+          <button class="btn btn-danger" onclick="sendCommand('FIRE')">Trigger Fire Life-Safety Override (FIRE)</button>
+          <button class="btn btn-safe" onclick="sendCommand('RESET')">Lift Lockdown / Clear Override (RESET)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 6: HOSPITAL ADMIN ================= -->
+    <section id="tab-admin" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <div class="card-label">Session Events Logged</div>
+          <div id="adm-count-total" class="metric">0</div>
+          <div class="subtext">Hardware RTC: <span id="adm-rtc-time" class="mono">--</span></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Blocked Infant Swaps</div>
+          <div id="adm-count-swap" class="metric" style="color:var(--danger);">0</div>
+          <div class="subtext">Mismatched RFID tags rejected at edge</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Maternal Alerts Triggered</div>
+          <div id="adm-count-maternal" class="metric" style="color:var(--warn);">0</div>
+          <div class="subtext">Fever, fall, panic &amp; post-C-sec bed exit</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Cold-Chain Quarantines</div>
+          <div id="adm-count-pharm" class="metric" style="color:var(--primary);">0</div>
+          <div class="subtext">Fridge breaches (&gt; 8.0°C) locked out</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h2>Privacy-by-Design &amp; Architecture Compliance</h2>
+        <div class="kv-row"><span>Patient PII Transmitted over MQTT</span><span class="badge badge-safe">ZERO (Anonymized UIDs Only)</span></div>
+        <div class="kv-row"><span>Edge Fail-Safe Continuity</span><span class="badge badge-info">Local ESP32 Rules Active Offline</span></div>
+        <div class="kv-row"><span>Legal Audit Clock Source</span><span class="mono">DS1307 I2C Hardware RTC (0x68)</span></div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h2>
+          Immutable Timestamped Audit Log
+          <button class="btn btn-sm btn-primary" onclick="exportCsv()">Export CSV Report</button>
+        </h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>RTC Timestamp</th>
+                <th>Event</th>
+                <th>Ward State</th>
+                <th>Mom / Fridge</th>
+                <th>Bed</th>
+                <th>Exit / Bath / Locker</th>
+              </tr>
+            </thead>
+            <tbody id="adm-audit-tbody">
+              <tr><td colspan="6" class="subtext">Waiting for non-heartbeat ward events...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ThingSpeak Cloud Historical Analytics (Fields 1–4)</h2>
+        <div id="adm-ts-grid" class="ts-placeholder">
+          Enter your public ThingSpeak Channel ID in the top bar and click <strong>Load Charts</strong> to embed all 4 historical graphs.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast">Command sent</div>
+
+  <script>
+    // ===================== STATE & CONFIG =====================
+    const BROKER_WSS = "wss://broker.hivemq.com:8884/mqtt";
+    let mqttClient = null;
+    let topicPrefix = "smartmaternity/ward01_iomt";
+    let lastData = null;
+    let lastLoggedState = null;
+
+    const auditLogs = [];
+    const counters = { total: 0, swap: 0, maternal: 0, pharm: 0 };
+
+    // Allow ?topic=...&ts=... URL params for instant lecturer demo links
+    const params = new URLSearchParams(window.location.search);
+    const savedTopic = params.get("topic") || localStorage.getItem("iomt_topic") || topicPrefix;
+    const savedTs = params.get("ts") || localStorage.getItem("iomt_ts_channel") || "";
+
+    document.getElementById("topicPrefixInput").value = savedTopic;
+    document.getElementById("tsChannelInput").value = savedTs;
+    topicPrefix = savedTopic.replace(/\/+$/, "");
+
+    // ===================== TABS =====================
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // ===================== TOAST =====================
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+    }
+
+    // ===================== MQTT CONNECTION =====================
+    function connectMqtt() {
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+      }
+
+      const dot = document.getElementById("mqttDot");
+      const statusText = document.getElementById("mqttStatusText");
+      dot.className = "dot";
+      statusText.textContent = "Connecting HiveMQ...";
+
+      const clientId = "MaternityPortal_" + Math.random().toString(16).slice(2, 10);
+      mqttClient = mqtt.connect(BROKER_WSS, {
+        clientId,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 3000
+      });
+
+      mqttClient.on("connect", () => {
+        dot.className = "dot online";
+        statusText.textContent = "HiveMQ WSS Online";
+        const subTopic = topicPrefix + "/telemetry";
+        mqttClient.subscribe(subTopic, err => {
+          if (!err) showToast("Subscribed to " + subTopic);
+        });
+      });
+
+      mqttClient.on("reconnect", () => {
+        dot.className = "dot";
+        statusText.textContent = "Reconnecting...";
+      });
+
+      mqttClient.on("error", () => {
+        dot.className = "dot offline";
+        statusText.textContent = "Broker Error";
+      });
+
+      mqttClient.on("offline", () => {
+        dot.className = "dot offline";
+        statusText.textContent = "Offline";
+      });
+
+      mqttClient.on("message", (topic, payload) => {
+        try {
+          const data = JSON.parse(payload.toString());
+          handleTelemetry(data);
+        } catch (err) {
+          console.warn("Invalid JSON payload:", err);
+        }
+      });
+    }
+
+    function sendCommand(cmd) {
+      if (!mqttClient || !mqttClient.connected) {
+        showToast("MQTT offline — cannot send " + cmd);
+        return;
+      }
+      const pubTopic = topicPrefix + "/command";
+      mqttClient.publish(pubTopic, cmd);
+      showToast("Sent command: " + cmd);
+    }
+
+    function clearPharmacistQuarantine() {
+      if (lastData && Number(lastData.fridgeC) > 8.0) {
+        showToast("Fridge is " + Number(lastData.fridgeC).toFixed(1) + "°C — cool to ≤ 8.0°C first!");
+      }
+      sendCommand("PHARM_CLEAR");
+    }
+
+    // ===================== TELEMETRY HANDLER =====================
+    function stateMeta(state) {
+      const map = {
+        PAIRED_SAFE:               { label: "PAIRED & SAFE",          cls: "badge-safe",   alert: false, desc: "All ward interlocks normal." },
+        LOCKER_UNLOCKED:           { label: "LOCKER UNLOCKED",        cls: "badge-info",   alert: false, desc: "Nurse verified — cubby auto-relocks in 6s." },
+        DISCHARGED:                { label: "DOCTOR DISCHARGED",      cls: "badge-info",   alert: false, desc: "Exit geofence and bed alerts disarmed for departure." },
+        FIRE_LIFE_SAFETY_OPEN:     { label: "FIRE OVERRIDE ACTIVE",   cls: "badge-warn",   alert: true,  desc: "MQ2 Smoke/Fire override — ALL doors unlocked and room light ON." },
+        SECURITY_MANUAL_LOCK:      { label: "SECURITY LOCKDOWN",      cls: "badge-warn",   alert: false, desc: "Ward exit sealed manually by Security." },
+        ALERT_SWAP_MISMATCH:       { label: "SWAP ALERT BLOCKED",     cls: "badge-danger", alert: true,  desc: "Unrecognized RFID scanned — Milk/Med locker blocked!" },
+        ALERT_MATERNAL_EMERGENCY:  { label: "MATERNAL EMERGENCY",     cls: "badge-danger", alert: true,  desc: "Postpartum fever, fall, or panic — Bath door auto-unlocked + Room Light ON!" },
+        ALERT_POST_CSEC_BED_EXIT:  { label: "C-SECTION BED EXIT",     cls: "badge-warn",   alert: true,  desc: "Mother exited bed unassisted — floor light ON and Nurse alerted." },
+        ALERT_BAND_TAMPER:         { label: "ANKLE BAND CUT!",        cls: "badge-danger", alert: true,  desc: "Newborn ankle continuity loop broken — Ward Exit LOCKED!" },
+        ALERT_EXIT_BREACH:         { label: "EXIT GEOFENCE BREACH",   cls: "badge-danger", alert: true,  desc: "Infant detected < 50 cm from exit — Ward Exit LOCKED!" },
+        ALERT_FRIDGE_QUARANTINE:   { label: "FRIDGE QUARANTINE",      cls: "badge-danger", alert: true,  desc: "Cold-chain > 8.0°C breached — Pharmacist clearance required!" }
+      };
+      return map[state] || { label: state || "UNKNOWN", cls: "badge-neutral", alert: false, desc: "" };
+    }
+
+    function handleTelemetry(d) {
+      lastData = d;
+      const state = d.state || "UNKNOWN";
+      const meta = stateMeta(state);
+      const timeStr = d.time || new Date().toLocaleTimeString();
+      const shortClock = timeStr.includes(" ") ? timeStr.split(" ")[1] : timeStr;
+
+      const fridgeC = Number(d.fridgeC ?? 0);
+      const momTempC = Number(d.momTempC ?? 0);
+      const momG = Number(d.momG ?? 0);
+      const bedKg = Number(d.bedKg ?? 0);
+      const smoke = Number(d.smoke ?? 0);
+      const quarantine = Boolean(d.quarantine);
+
+      // Header
+      const globalBadge = document.getElementById("globalStateBadge");
+      globalBadge.textContent = meta.label;
+      globalBadge.className = "badge " + meta.cls;
+      document.getElementById("lastSeenText").textContent = "RTC: " + shortClock;
+
+      // Global Alert Banner
+      const banner = document.getElementById("globalBanner");
+      if (meta.alert) {
+        banner.className = "alert-banner visible" + (state === "FIRE_LIFE_SAFETY_OPEN" ? " fire" : "");
+        document.getElementById("globalBannerTitle").textContent = meta.label + " (" + (d.event || state) + ")";
+        document.getElementById("globalBannerDetail").textContent = meta.desc;
+      } else {
+        banner.className = "alert-banner";
+      }
+
+      // 1. Mother Tab
+      document.getElementById("mom-infant-id").textContent = d.infant || "INF_8834";
+      document.getElementById("mom-uid").textContent = d.boundMom || "--";
+      document.getElementById("mom-pair-status").textContent =
+        state === "ALERT_SWAP_MISMATCH" ? "Mismatch Blocked!" :
+        state === "DISCHARGED" ? "Cleared for Home" :
+        (state === "ALERT_BAND_TAMPER" || state === "ALERT_EXIT_BREACH") ? "Exit Locked Safe" : "Baby Verified Safe";
+      document.getElementById("mom-pair-sub").textContent = meta.desc;
+
+      document.getElementById("mom-temp").textContent = momTempC.toFixed(1) + " °C";
+      const momTempBadge = document.getElementById("mom-temp-status");
+      if (momTempC >= 38.0) {
+        momTempBadge.textContent = "FEVER ALERT (≥ 38°C)";
+        momTempBadge.className = "badge badge-danger";
+      } else {
+        momTempBadge.textContent = "Normal Range";
+        momTempBadge.className = "badge badge-safe";
+      }
+      document.getElementById("mom-g").textContent = momG.toFixed(2) + " g";
+      document.getElementById("mom-bed").textContent = bedKg >= 30 ? "Resting (" + bedKg.toFixed(0) + " kg)" : "Out of Bed (" + bedKg.toFixed(0) + " kg)";
+      document.getElementById("mom-bath").textContent = d.bathDoor === "EMERGENCY_OPEN" ? "EMERGENCY UNLOCKED" : "Latched (Ready)";
+      document.getElementById("mom-milk-status").textContent = quarantine ? "Under Pharmacy Quarantine" : "Cold-Chain Verified (" + fridgeC.toFixed(1) + "°C)";
+
+      // 2. Nurse Tab
+      document.getElementById("nurse-state").textContent = meta.label;
+      const triage = document.getElementById("nurse-triage");
+      triage.textContent = meta.alert ? "PRIORITY ATTENTION" : "ROUTINE MONITORING";
+      triage.className = "badge " + meta.cls;
+      document.getElementById("nurse-locker").textContent = d.locker || "LOCKED";
+      document.getElementById("nurse-fridge").textContent = fridgeC.toFixed(1) + " °C" + (quarantine ? " (QUARANTINED)" : "");
+      document.getElementById("nurse-exit").textContent = d.exitDoor || "OPEN";
+      document.getElementById("nurse-mom-temp").textContent = momTempC.toFixed(1) + " °C";
+      document.getElementById("nurse-bed").textContent = bedKg.toFixed(1) + " kg";
+      document.getElementById("nurse-mom-uid").textContent = d.boundMom || "--";
+
+      // 3. Doctor Tab
+      const docState = document.getElementById("doc-state");
+      docState.textContent = meta.label;
+      docState.className = "badge " + meta.cls;
+      document.getElementById("doc-mom-temp").textContent = momTempC.toFixed(1) + " °C";
+      const docBar = document.getElementById("doc-temp-bar");
+      const tempPct = Math.max(5, Math.min(100, ((momTempC - 34) / 7) * 100));
+      docBar.style.width = tempPct + "%";
+      docBar.style.background = momTempC >= 38.0 ? "var(--danger)" : momTempC >= 37.5 ? "var(--warn)" : "var(--safe)";
+      document.getElementById("doc-mom-g").textContent = momG.toFixed(2) + " g";
+      document.getElementById("doc-bed").textContent = bedKg.toFixed(1) + " kg";
+      document.getElementById("doc-infant").textContent = d.infant || "INF_8834";
+      document.getElementById("doc-mom-uid").textContent = d.boundMom || "--";
+
+      // 4. Pharmacist Tab
+      document.getElementById("pharm-temp").textContent = fridgeC.toFixed(1) + " °C";
+      const pBadge = document.getElementById("pharm-quarantine-badge");
+      if (quarantine || fridgeC > 8.0) {
+        pBadge.textContent = "QUARANTINE LOCKED";
+        pBadge.className = "badge badge-danger";
+      } else {
+        pBadge.textContent = "COLD-CHAIN SAFE";
+        pBadge.className = "badge badge-safe";
+      }
+      const pBar = document.getElementById("pharm-bar");
+      const fridgePct = Math.max(5, Math.min(100, (fridgeC / 14) * 100));
+      pBar.style.width = fridgePct + "%";
+      pBar.style.background = fridgeC > 8.0 ? "var(--danger)" : fridgeC > 6.5 ? "var(--warn)" : "var(--safe)";
+      document.getElementById("pharm-locker-state").textContent = quarantine ? "BLOCKED (Quarantine)" : (d.locker || "LOCKED");
+      document.getElementById("pharm-hint").textContent =
+        fridgeC > 8.0 ? "Unit is currently warm (" + fridgeC.toFixed(1) + "°C). Cool fridge ≤ 8.0°C before clearing quarantine."
+        : quarantine ? "Fridge cooled to " + fridgeC.toFixed(1) + "°C — ready for Pharmacist sign-off."
+        : "No quarantine active. Stock is inside 2°C–8°C guidelines.";
+
+      // 5. Security & Fire Tab
+      document.getElementById("sec-exit-door").textContent = d.exitDoor || "--";
+      document.getElementById("sec-bath-door").textContent = d.bathDoor || "--";
+      document.getElementById("sec-locker-door").textContent = d.locker || "--";
+      document.getElementById("sec-smoke").textContent = smoke + " ADC";
+      const secState = document.getElementById("sec-state");
+      secState.textContent = meta.label;
+      secState.className = "badge " + meta.cls;
+      document.getElementById("sec-band-note").textContent =
+        state === "ALERT_BAND_TAMPER" ? "ANKLE BAND CUT!" :
+        state === "ALERT_EXIT_BREACH" ? "UNAUTHORIZED EXIT PROXIMITY!" :
+        state === "FIRE_LIFE_SAFETY_OPEN" ? "FIRE OVERRIDE — ALL LOCKS RELEASED" : "Perimeter Intact";
+
+      // 6. Admin Tab & Audit Log (skip repetitive HEARTBEAT spam unless state changed)
+      document.getElementById("adm-rtc-time").textContent = timeStr;
+      const isMeaningful = (d.event && d.event !== "HEARTBEAT") || (state !== lastLoggedState);
+      if (isMeaningful) {
+        lastLoggedState = state;
+        recordAuditEvent(d, timeStr);
+      }
+    }
+
+    function recordAuditEvent(d, timeStr) {
+      counters.total++;
+      if (d.state === "ALERT_SWAP_MISMATCH" || d.event === "RFID_SWAP_REJECTED") counters.swap++;
+      if (d.state === "ALERT_MATERNAL_EMERGENCY" || d.state === "ALERT_POST_CSEC_BED_EXIT") counters.maternal++;
+      if (d.state === "ALERT_FRIDGE_QUARANTINE") counters.pharm++;
+
+      document.getElementById("adm-count-total").textContent = counters.total;
+      document.getElementById("adm-count-swap").textContent = counters.swap;
+      document.getElementById("adm-count-maternal").textContent = counters.maternal;
+      document.getElementById("adm-count-pharm").textContent = counters.pharm;
+
+      const entry = {
+        time: timeStr,
+        event: d.event || "STATE_CHANGE",
+        state: d.state || "UNKNOWN",
+        momTempC: Number(d.momTempC ?? 0).toFixed(1),
+        fridgeC: Number(d.fridgeC ?? 0).toFixed(1),
+        bedKg: Number(d.bedKg ?? 0).toFixed(1),
+        exitDoor: d.exitDoor || "--",
+        bathDoor: d.bathDoor || "--",
+        locker: d.locker || "--"
+      };
+      auditLogs.unshift(entry);
+      if (auditLogs.length > 60) auditLogs.pop();
+
+      // Update Admin Table
+      const tbody = document.getElementById("adm-audit-tbody");
+      tbody.innerHTML = auditLogs.map(r => `
+        <tr>
+          <td class="mono">${r.time}</td>
+          <td class="mono">${r.event}</td>
+          <td><span class="badge ${stateMeta(r.state).cls}">${r.state}</span></td>
+          <td>${r.momTempC}°C / ${r.fridgeC}°C</td>
+          <td>${r.bedKg} kg</td>
+          <td class="mono">${r.exitDoor} / ${r.bathDoor} / ${r.locker}</td>
+        </tr>
+      `).join("");
+
+      // Update Nurse Feed
+      const nList = document.getElementById("nurse-log-list");
+      nList.innerHTML = auditLogs.slice(0, 12).map(r => `
+        <li>
+          <span><strong>${r.event}</strong> — ${r.state}</span>
+          <span class="mono subtext">${r.time}</span>
+        </li>
+      `).join("");
+    }
+
+    // ===================== CSV EXPORT =====================
+    function exportCsv() {
+      if (auditLogs.length === 0) {
+        showToast("No audit events recorded yet.");
+        return;
+      }
+      const header = "RTC_Timestamp,Event,Ward_State,Mom_Temp_C,Fridge_Temp_C,Bed_Weight_Kg,Exit_Door,Bath_Door,Locker\n";
+      const rows = auditLogs.map(r =>
+        `"${r.time}","${r.event}","${r.state}",${r.momTempC},${r.fridgeC},${r.bedKg},"${r.exitDoor}","${r.bathDoor}","${r.locker}"`
+      ).join("\n");
+      const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "smart-maternity-audit-log.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Audit log CSV downloaded");
+    }
+
+    // ===================== THINGSPEAK CHARTS =====================
+    function tsIframe(channelId, field, title) {
+      const src = `https://thingspeak.com/channels/${encodeURIComponent(channelId)}/charts/${field}?bgcolor=%23ffffff&color=%230284c7&dynamic=true&results=30&title=${encodeURIComponent(title)}&type=line&update=20`;
+      return `<iframe class="ts-frame" src="${src}" loading="lazy"></iframe>`;
+    }
+
+    function loadThingSpeakCharts(channelId) {
+      const clean = (channelId || "").trim().replace(/[^0-9]/g, "");
+      const note = document.getElementById("tsStatusNote");
+
+      if (!clean) {
+        note.textContent = "";
+        return;
+      }
+
+      localStorage.setItem("iomt_ts_channel", clean);
+      note.textContent = "ThingSpeak #" + clean + " loaded";
+
+      document.getElementById("pharm-ts-container").className = "";
+      document.getElementById("pharm-ts-container").innerHTML =
+        tsIframe(clean, 1, "Fridge Cold-Chain Temp (°C)");
+
+      document.getElementById("doc-ts-container").className = "";
+      document.getElementById("doc-ts-container").innerHTML =
+        tsIframe(clean, 2, "Maternal Postpartum Temp (°C)");
+
+      document.getElementById("adm-ts-grid").className = "grid-2";
+      document.getElementById("adm-ts-grid").innerHTML =
+        tsIframe(clean, 1, "Field 1: Fridge Temp (°C)") +
+        tsIframe(clean, 2, "Field 2: Mother Temp (°C)") +
+        tsIframe(clean, 3, "Field 3: Bed Load Weight (kg)") +
+        tsIframe(clean, 4, "Field 4: Ward State Code");
+
+      showToast("Loaded ThingSpeak Channel #" + clean);
+    }
+
+    // ===================== BUTTON EVENTS =====================
+    document.getElementById("btnApplyTopic").addEventListener("click", () => {
+      const val = document.getElementById("topicPrefixInput").value.trim().replace(/\/+$/, "");
+      if (!val) return;
+      topicPrefix = val;
+      localStorage.setItem("iomt_topic", topicPrefix);
+      connectMqtt();
+    });
+
+    document.getElementById("btnApplyTs").addEventListener("click", () => {
+      loadThingSpeakCharts(document.getElementById("tsChannelInput").value);
+    });
+
+    // ===================== BOOT =====================
+    connectMqtt();
+    if (savedTs) loadThingSpeakCharts(savedTs);
+  </script>
+</body>
+</html>
